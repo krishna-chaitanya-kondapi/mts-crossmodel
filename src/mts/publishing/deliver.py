@@ -142,6 +142,7 @@ def pair_from_staging(
     week_of: str,
     naming: Mapping[str, Any],
     grade_ids: Sequence[str],
+    subject_id: str | None = None,
 ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
     """Pair staging documents to grades by name. Ambiguity is reported, never resolved."""
     pairs: dict[str, dict[str, Any]] = {}
@@ -152,11 +153,15 @@ def pair_from_staging(
         student_name, key_name = document_names(naming, grade_id, week_of)
         student = [
             item for item in files
-            if _matches_weekly_name(item.get("name"), grade_id, week_of, naming, answer_key=False)
+            if _matches_weekly_name(
+                item.get("name"), grade_id, week_of, naming, answer_key=False, subject_id=subject_id
+            )
         ]
         answer_key = [
             item for item in files
-            if _matches_weekly_name(item.get("name"), grade_id, week_of, naming, answer_key=True)
+            if _matches_weekly_name(
+                item.get("name"), grade_id, week_of, naming, answer_key=True, subject_id=subject_id
+            )
         ]
         ambiguous = {
             role: [item["id"] for item in found]
@@ -194,19 +199,21 @@ def _matches_weekly_name(
     naming: Mapping[str, Any],
     *,
     answer_key: bool,
+    subject_id: str | None = None,
 ) -> bool:
-    """Accept configured names plus harmless extension and grade-label variations."""
+    """Match configured names or conservative subject/grade/week/role markers."""
     if not name:
         return False
     expected_student, expected_key = document_names(naming, grade_id, week_of)
     if name in {expected_student, expected_key}:
         return answer_key == (name == expected_key)
 
+    name_tokens = re.findall(r"[a-z]+|[0-9]+", name.lower())
     normalized = re.sub(r"[^a-z0-9]", "", name.lower())
     normalized = re.sub(r"(?:docx|pdf)$", "", normalized)
     if answer_key != ("key" in normalized):
         return False
-    if "weeklyworksheet" not in normalized or week_of.replace("-", "") not in normalized:
+    if not any("worksheet" in token for token in name_tokens) or week_of.replace("-", "") not in normalized:
         return False
     if answer_key and not normalized.endswith("key"):
         return False
@@ -223,9 +230,33 @@ def _matches_weekly_name(
     expected_prefix = naming["prefix_by_grade"].get(grade_id)
     if not expected_prefix:
         return False
-    normalized_prefix = re.sub(r"[^a-z0-9]", "", expected_prefix.lower())
-    if normalized.startswith(normalized_prefix):
+    configured_prefixes = [expected_prefix]
+    configured_prefixes.extend((naming.get("prefix_aliases_by_grade") or {}).get(grade_id, ()))
+    normalized_prefixes = [
+        re.sub(r"[^a-z0-9]", "", prefix.lower())
+        for prefix in configured_prefixes
+    ]
+    if any(normalized.startswith(prefix) for prefix in normalized_prefixes):
         return True
+
+    if subject_id:
+        subject_tokens = re.findall(r"[a-z]+|[0-9]+", subject_id.lower())
+        grade_numbers = {
+            "grade_1": {"1"},
+            "grade_4": {"4"},
+            "grade_5": {"5"},
+            "grade_6": {"6"},
+            "grade_9_10": {"9", "10"},
+        }.get(grade_id, set())
+        if (
+            subject_tokens
+            and all(token in name_tokens for token in subject_tokens)
+            and grade_numbers
+            and grade_numbers.issubset(name_tokens)
+        ):
+            return True
+
+    normalized_prefix = normalized_prefixes[0]
     configured_grade = normalized_prefix.rsplit("weeklyworksheet", 1)[0]
     grade_number = {"grade_1": "1", "grade_4": "4", "grade_5": "5", "grade_6": "6", "grade_9_10": "910"}.get(grade_id)
     subject_prefix = configured_grade.split(grade_number, 1)[0] if grade_number else configured_grade
@@ -324,6 +355,7 @@ def run_deliver(
             week_of=week_of,
             naming=naming,
             grade_ids=[destination["grade_id"] for destination in destinations],
+            subject_id=effective_config.get("subject"),
         )
         issues.extend(staging_issues)
         source = f"staging:{source_folder}"

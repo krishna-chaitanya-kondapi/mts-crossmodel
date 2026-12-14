@@ -58,6 +58,7 @@ def run_format_and_deliver(
         week_of=week_of,
         naming=naming,
         grade_ids=[destination["grade_id"] for destination in destinations],
+        subject_id=effective_config.get("subject"),
     )
     classification = classify_pairs(staged_pairs, week_of=week_of)
 

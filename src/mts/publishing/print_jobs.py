@@ -254,6 +254,7 @@ def run_print(
                 week_of=week_of,
                 naming=naming,
                 grade_ids=target_grade_ids,
+                subject_id=effective_config.get("subject"),
             )
             jobs, copy_issues = plan_jobs(
                 pairs,

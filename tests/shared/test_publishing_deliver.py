@@ -131,6 +131,91 @@ def test_staging_pairing_accepts_grade_number_labels_and_document_extensions():
     assert issues == [{"reason": "unmatched_files", "documents": [{"id": "zip", "name": "MTS-Math-WeeklyWorksheets-2026-08-31.zip"}]}]
 
 
+def test_staging_pairing_accepts_configured_subject_prefix_aliases():
+    naming = {
+        "document_name_pattern": "{{PREFIX}}-{{WEEK_OF}}",
+        "answer_key_suffix": "-KEY",
+        "file_extension": ".pdf",
+        "prefix_by_grade": {
+            "grade_4": "MTS-ELA-RC-4thGrade-WeeklyWorksheet",
+            "grade_6": "MTS-ELA-RC-6thGrade-WeeklyWorksheet",
+        },
+        "prefix_aliases_by_grade": {
+            "grade_4": ["MTS-ELA-Grade4-WeeklyWorksheet"],
+            "grade_6": ["MTS-ELA-Grade6-WeeklyWorksheet"],
+        },
+    }
+    files = [
+        doc("g4", "MTS-ELA-Grade4-WeeklyWorksheet-2026-08-31.pdf"),
+        doc("g4k", "MTS-ELA-Grade4-WeeklyWorksheet-2026-08-31-Answer-Key.pdf"),
+        doc("g6", "MTS-ELA-Grade6-WeeklyWorksheet-2026-08-31.pdf"),
+        doc("g6k", "MTS-ELA-Grade6-WeeklyWorksheet-2026-08-31-Answer-Key.pdf"),
+    ]
+
+    pairs, issues = deliver.pair_from_staging(
+        files, week_of="2026-08-31", naming=naming, grade_ids=["grade_4", "grade_6"]
+    )
+
+    assert pairs["grade_4"]["student_worksheet"]["id"] == "g4"
+    assert pairs["grade_4"]["answer_key"]["id"] == "g4k"
+    assert pairs["grade_6"]["student_worksheet"]["id"] == "g6"
+    assert pairs["grade_6"]["answer_key"]["id"] == "g6k"
+    assert issues == []
+
+
+def test_staging_pairing_falls_back_to_subject_grade_week_and_role_markers():
+    naming = {
+        "document_name_pattern": "{{PREFIX}}-{{WEEK_OF}}",
+        "answer_key_suffix": "-KEY",
+        "prefix_by_grade": {
+            "grade_4": "MTS-ELA-RC-4thGrade-WeeklyWorksheet",
+        },
+    }
+    files = [
+        doc("ela", "ELA-Grade4-Worksheet-2026-08-31.pdf"),
+        doc("ela-key", "ELA-Grade4-Worksheet-2026-08-31-Answer-Key.pdf"),
+        doc("math", "Math-Grade4-Worksheet-2026-08-31.pdf"),
+        doc("other-week", "ELA-Grade4-Worksheet-2026-09-07.pdf"),
+    ]
+
+    pairs, issues = deliver.pair_from_staging(
+        files,
+        week_of="2026-08-31",
+        naming=naming,
+        grade_ids=["grade_4"],
+        subject_id="ela",
+    )
+
+    assert pairs["grade_4"]["student_worksheet"]["id"] == "ela"
+    assert pairs["grade_4"]["answer_key"]["id"] == "ela-key"
+    unmatched = next(issue for issue in issues if issue["reason"] == "unmatched_files")
+    assert {item["id"] for item in unmatched["documents"]} == {"math", "other-week"}
+
+
+def test_staging_pairing_refuses_ambiguous_subject_grade_fallback_matches():
+    naming = {
+        "document_name_pattern": "{{PREFIX}}-{{WEEK_OF}}",
+        "answer_key_suffix": "-KEY",
+        "prefix_by_grade": {"grade_4": "MTS-ELA-RC-4thGrade-WeeklyWorksheet"},
+    }
+    files = [
+        doc("worksheet-a", "ELA-Grade4-Worksheet-2026-08-31.pdf"),
+        doc("worksheet-b", "ELA-4-Worksheet-2026-08-31.pdf"),
+        doc("key", "ELA-Grade4-Worksheet-2026-08-31-Answer-Key.pdf"),
+    ]
+
+    pairs, issues = deliver.pair_from_staging(
+        files,
+        week_of="2026-08-31",
+        naming=naming,
+        grade_ids=["grade_4"],
+        subject_id="ela",
+    )
+
+    assert "grade_4" not in pairs
+    assert issues[0]["reason"] == "ambiguous_name"
+
+
 def test_staging_pairing_refuses_a_duplicate_name_instead_of_choosing():
     files = staging_for(extra=[doc("g6-dupe", "MTS-Math-6thGrade-WeeklyWorksheet-2026-08-31")])["staging-approved"]
     pairs, issues = deliver.pair_from_staging(

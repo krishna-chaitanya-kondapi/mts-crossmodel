@@ -41,3 +41,6 @@ naming:
       grade_5: "MTS-ELA-RC-5thGrade-WeeklyWorksheet"
       grade_6: "MTS-ELA-RC-6thGrade-WeeklyWorksheet"
       grade_9_10: "MTS-ELA-RC-9-10-WeeklyWorksheet"
+    prefix_aliases_by_grade:
+      grade_4: ["MTS-ELA-Grade4-WeeklyWorksheet"]
+      grade_6: ["MTS-ELA-Grade6-WeeklyWorksheet"]

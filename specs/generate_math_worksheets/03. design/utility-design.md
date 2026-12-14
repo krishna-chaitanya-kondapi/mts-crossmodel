@@ -511,23 +511,27 @@ That mapping has two possible sources, and the more exact one wins:
 | Source | Used when | Basis |
 |---|---|---|
 | Run root | a run root is supplied | `published-artifacts.json` states grade, role, and document ID as recorded facts |
-| Staging names | otherwise | document names matched against the configured naming pattern |
+| Staging names | otherwise | document names matched against the configured prefix, aliases, or subject/grade markers |
 
 Rules:
 
 1. A run root is preferred whenever available, because it requires no inference and is unaffected by
    whatever else happens to be sitting in staging.
-2. Name matching **never guesses**. Two documents matching one expected name is `ambiguous_name`; a
-   worksheet without its answer key is `incomplete_pair`. In both cases the grade is skipped and the
-   issue is reported. Delivering the wrong document to an audience is worse than delivering nothing.
-3. Files matching no expected name — manual `Copy of …` duplicates, other subjects' artifacts, stray
-   uploads — are reported as `unmatched_files` and never delivered.
-4. The resolved week is part of the expected name, so documents from another week cannot be delivered
-   into this week's folder by accident.
-5. A grade with no deliverable pair is skipped and recorded, so a partially staged week still delivers
+2. Name matching **never guesses**. It first matches the configured prefix or an explicitly configured
+   alias. Otherwise, a fallback requires the exact subject identifier, grade number, resolved week,
+   worksheet marker, and the expected worksheet/key role in the filename. A candidate from another
+   subject or week is not eligible.
+3. Exactly one candidate per role is required. Multiple candidates are `ambiguous_name`; a worksheet
+   without its answer key is `incomplete_pair`. In either case the grade is skipped and the issue is
+   reported. Delivering the wrong document to an audience is worse than delivering nothing.
+4. Files matching no eligible subject/grade/week/role combination — manual `Copy of …` duplicates,
+   other subjects' artifacts, stray uploads — are reported as `unmatched_files` and never delivered.
+5. The resolved week is part of matching, so documents from another week cannot be delivered into this
+   week's folder by accident.
+6. A grade with no deliverable pair is skipped and recorded, so a partially staged week still delivers
    every grade that is ready; waiting for a late grade would withhold worksheets that are already
    approved. `on_missing: fail` is available for runs that must be all-or-nothing.
-6. `grades` and `week` are the two filters already inherent to pairing (§4.3 rules 2 and 4). `subject`
+7. `grades` and `week` are the two filters already inherent to pairing (§4.3 rules 2 and 5). `subject`
    is a further guard: it must equal the subject the effective configuration was loaded for, and a
    mismatch is refused (`check_subject_matches`, shared with `/archive-folder` and
    `/format-and-deliver-worksheets` so all three utilities agree on what counts as a mismatch) before
@@ -545,10 +549,14 @@ naming:
     answer_key_suffix: "_KEY"
     prefix_by_grade:
       grade_6: "MTS-Math-6thGrade-WeeklyWorksheet"
+    # Optional prior/alternate names accepted for staging pairing; rendering uses prefix_by_grade.
+    prefix_aliases_by_grade:
+      grade_6: ["MTS-Math-Grade6-WeeklyWorksheet"]
 ```
 
-Rendering writes these names and delivery reads them back, so both must resolve the same
-configuration.
+Rendering writes the canonical `prefix_by_grade` names. Staging pairing may also accept explicitly
+configured `prefix_aliases_by_grade` for already-created artifacts; aliases do not change names
+written by rendering.
 
 `final_delivery.destinations_by_grade` is project-scoped (ADR-0002): a destination is a grade's
 audience folder, shared by every subject, so the destination list is broader than any single subject's
@@ -754,7 +762,8 @@ Printing defines no pairing of its own:
   the single configured `publishing.printing.print_ready_folder_id` directly.
 - In `publish` (parent) mode the folder date is the **requested week**, never `latest`, so printing a
   past week cannot silently pull the newest folder.
-- Grade/role pairing is `deliver.pair_from_staging` (§4.3). `ambiguous_name`, `incomplete_pair`, and
+- Grade/role pairing is `deliver.pair_from_staging` (§4.3), using canonical prefixes, configured
+  aliases, or the subject/grade/week/role fallback. `ambiguous_name`, `incomplete_pair`, and
   `unmatched_files` are reported and skipped, never resolved. Printing the wrong grade's key wastes
   paper and, worse, hands a class the answers.
 
